@@ -1,0 +1,52 @@
+name: Build and test Weeks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: Tests/test.command
+      - run: macOS/build.command
+      - run: |
+          ditto -x -k build/Weeks-macOS.zip build/staging
+          codesign --verify --strict "build/staging/Недели.app"
+          lipo -archs "build/staging/Недели.app/Contents/MacOS/Weeks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weeks-macOS
+          path: build/Weeks-macOS.zip
+      - run: |
+          ln -s /Applications build/staging/Applications
+          hdiutil create -volname Weeks -srcfolder build/staging -format UDZO build/Weeks.dmg
+          hdiutil verify build/Weeks.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weeks-disk-image
+          path: build/Weeks.dmg
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet run --project Tests/Logic -c Release
+      - run: dotnet publish Windows/Weeks.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o build/win
+      - shell: pwsh
+        run: |
+          ./Tests/Windows.ps1
+          $cache = (dotnet nuget locals global-packages --list) -replace '^.*?: ', ''
+          foreach ($kind in 'netcore','windowsdesktop') {
+            $pkg = Get-ChildItem "$cache/microsoft.$kind.app.runtime.win-x64" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            Get-ChildItem $pkg.FullName -File | Where-Object Name -Match '^(LICENSE|THIRD-PARTY-NOTICES)' | ForEach-Object {
+              Copy-Item $_.FullName "build/win/$kind-$($_.Name)"
+            }
+          }
+          Compress-Archive -Path build/win/* -DestinationPath build/raw.zip
+          python Tests/package.py build/raw.zip build/Weeks-Windows-x64-preview.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weeks-Windows-x64-preview
+          path: build/Weeks-Windows-x64-preview.zip

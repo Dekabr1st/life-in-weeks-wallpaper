@@ -1,0 +1,17 @@
+.DS_Store
+.vs/
+**/bin/
+**/obj/
+build/
+*.user
+*.app/
+*.dmg
+*.zip
+*.exe
+*.pdb
+weeks.json
+goal-*.png
+grid-*.png
+.env*
+*.p12
+*.pfx
